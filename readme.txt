@@ -1,9 +1,9 @@
 === Intl DateTime Calendar ===
-Contributors: ttwrpz
+Contributors: ttwrpz, sigmarubyz
 Tags: calendar, datetime, internationalization, i18n, formatting
 Requires at least: 5.0
 Tested up to: 6.8
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 Requires PHP: 7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
@@ -104,6 +104,9 @@ Or use the shortcode in your content:
 
 == Changelog ==
 
+= 1.0.1 =
+* Renamed main plugin file to match WordPress.org naming convention (`intl-datetime-calendar.php`)
+
 = 1.0.0 =
 * Initial release
 * Support for 12 different calendar systems
@@ -114,6 +117,9 @@ Or use the shortcode in your content:
 * Thai Buddhist calendar special handling
 
 == Upgrade Notice ==
+
+= 1.0.1 =
+Renamed main plugin file to fix compatibility with WordPress.org submission requirements
 
 = 1.0.0 =
 Initial release
