@@ -1,659 +1,523 @@
-/**
- * Intl DateTime Calendar Plugin JavaScript
- *
- * This script handles formatting dates and times using the Intl API
- */
-(function () {
-    'use strict';
-
-    const formatterCache = new Map();
-
-    /**
-     * Check if browser supports Intl API with necessary features
-     * @returns {boolean} Whether the browser has adequate Intl support
-     */
-    function isIntlSupported() {
-        try {
-            if (typeof Intl === 'undefined' || typeof Intl.DateTimeFormat === 'undefined') {
-                return false;
-            }
-
-            if (typeof Intl.supportedValuesOf !== 'function') {
-                console.warn('Intl.supportedValuesOf not available limited calendar support');
-            }
-
-            new Intl.DateTimeFormat('en', {dateStyle: 'full'}).format(new Date());
-            return true;
-        } catch (e) {
-            return false;
+/*! Intl DateTime Calendar | GPL-2.0-or-later | built from js/src, do not edit by hand */
+(() => {
+  // js/src/format.js
+  var LITERAL = "literal";
+  var FIELD = "field";
+  var FIELD_CHARS = "dDjlNSwzWFmMntLoXxYyaABgGhHisuveIOPpTZcrU";
+  function tokenize(format) {
+    const tokens = [];
+    const pushLiteral = (text) => {
+      const last = tokens.length - 1;
+      if (last >= 0 && tokens[last].type === LITERAL) {
+        tokens[last].value += text;
+        return;
+      }
+      tokens.push({ type: LITERAL, value: text });
+    };
+    for (let i = 0; i < format.length; i++) {
+      const char = format.charAt(i);
+      if (char === "\\") {
+        if (i + 1 < format.length) {
+          pushLiteral(format.charAt(++i));
         }
+        continue;
+      }
+      if (FIELD_CHARS.indexOf(char) !== -1) {
+        tokens.push({ type: FIELD, value: char });
+        continue;
+      }
+      pushLiteral(char);
     }
-
-    /**
-     * Get cached formatter or create a new one
-     * @param {string} locale - Locale string
-     * @param {Object} options - Formatter options
-     * @returns {Intl.DateTimeFormat} The formatter object
-     */
-    function getFormatter(locale, options) {
-        const cacheKey = locale + '|' + JSON.stringify(options);
-
-        if (!formatterCache.has(cacheKey)) {
-            formatterCache.set(cacheKey, new Intl.DateTimeFormat(locale, options));
-        }
-
-        return formatterCache.get(cacheKey);
+    return tokens;
+  }
+  var INTL_FIELDS = {
+    d: { options: { day: "2-digit" }, part: "day", width: 2 },
+    j: { options: { day: "numeric" }, part: "day", width: 1 },
+    D: { options: { weekday: "short" }, part: "weekday", width: 0 },
+    l: { options: { weekday: "long" }, part: "weekday", width: 0 },
+    F: { options: { month: "long" }, part: "month", width: 0, unitMarker: true },
+    M: { options: { month: "short" }, part: "month", width: 0, unitMarker: true },
+    m: { options: { month: "2-digit" }, part: "month", width: 2 },
+    n: { options: { month: "numeric" }, part: "month", width: 1 },
+    Y: { options: { year: "numeric" }, part: "year", width: 0 },
+    y: { options: { year: "2-digit" }, part: "year", width: 2 },
+    g: { options: { hour: "numeric", hour12: true }, part: "hour", width: 1 },
+    G: { options: { hour: "numeric", hourCycle: "h23" }, part: "hour", width: 1 },
+    h: { options: { hour: "2-digit", hour12: true }, part: "hour", width: 2 },
+    H: { options: { hour: "2-digit", hourCycle: "h23" }, part: "hour", width: 2 },
+    i: { options: { minute: "2-digit" }, part: "minute", width: 2 },
+    s: { options: { second: "2-digit" }, part: "second", width: 2 },
+    a: { options: { hour: "numeric", hour12: true }, part: "dayPeriod", width: 0, lower: true },
+    A: { options: { hour: "numeric", hour12: true }, part: "dayPeriod", width: 0 }
+  };
+  var LOCALIZED_COMPUTED = "NwzWtB";
+  var formatterCache = /* @__PURE__ */ new Map();
+  var digitCache = /* @__PURE__ */ new Map();
+  function getFormatter(locale, options) {
+    const key = locale + "|" + JSON.stringify(options);
+    let formatter = formatterCache.get(key);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat(locale, options);
+      formatterCache.set(key, formatter);
     }
-
-    /**
-     * Converts WordPress PHP date format to Intl.DateTimeFormat options
-     *
-     * @param {String} phpFormat - PHP date format string (e.g., 'F j, Y')
-     * @param {String} type - 'date', 'time', or 'datetime'
-     * @returns {Object} Intl.DateTimeFormat options
-     */
-    function phpFormatToIntlOptions(phpFormat, type) {
-        const options = {};
-
-        if (type === 'date' || type === 'datetime') {
-            options.year = 'numeric';
-            options.month = 'long';
-            options.day = 'numeric';
-        }
-
-        if (type === 'time' || type === 'datetime') {
-            options.hour = '2-digit';
-            options.minute = '2-digit';
-        }
-
-        if (!phpFormat) {
-            return options;
-        }
-
-        // PHP format characters and their Intl equivalent options
-        const formatMap = {
-            // Year
-            'Y': {year: 'numeric'},          // 2023
-            'y': {year: '2-digit'},          // 23
-
-            // Month
-            'F': {month: 'long'},            // January
-            'M': {month: 'short'},           // Jan
-            'm': {month: '2-digit'},         // 01
-            'n': {month: 'numeric'},         // 1
-
-            // Day
-            'd': {day: '2-digit'},           // 01
-            'j': {day: 'numeric'},           // 1
-            'D': {weekday: 'short'},         // Mon
-            'l': {weekday: 'long'},          // Monday
-
-            // Time
-            'g': {hour: 'numeric', hour12: true},       // 1-12
-            'h': {hour: '2-digit', hour12: true},       // 01-12
-            'G': {hour: 'numeric', hour12: false},      // 0-23
-            'H': {hour: '2-digit', hour12: false},      // 00-23
-            'i': {minute: '2-digit'},                   // 00-59
-            's': {second: '2-digit'},                   // 00-59
-            'a': {hour12: true, hourCycle: 'h12'},      // am/pm
-            'A': {hour12: true, hourCycle: 'h12'}       // AM/PM
-        };
-
-        // Check for specific format patterns
-        for (const char in formatMap) {
-            if (formatMap.hasOwnProperty(char) && phpFormat.includes(char)) {
-                Object.assign(options, formatMap[char]);
-            }
-        }
-
-        return options;
+    return formatter;
+  }
+  var capabilityCache = /* @__PURE__ */ new Map();
+  function canRender(settings) {
+    const locale = settings.locale || "en";
+    const calendar = settings.calendar || "";
+    if (!calendar) {
+      return true;
     }
-
-    /**
-     * Format a date using a custom PHP format string leveraging Intl API
-     *
-     * @param {Date} date - JavaScript date object
-     * @param {String} format - PHP date format string
-     * @param {String} locale - Locale string (e.g., 'th-TH', 'en-US')
-     * @param {String} calendar - Calendar type (e.g., 'buddhist', 'gregory')
-     * @returns {String} Formatted date string
-     */
-    function formatDateWithCustomFormat(date, format, locale, calendar) {
-        if (!date || !format) {
-            return '';
-        }
-
-        const getFormatterFor = function (formatChar, extraOptions) {
-            extraOptions = extraOptions || {};
-            const cacheKey = formatChar + '|' + locale + '|' + calendar + '|' + JSON.stringify(extraOptions);
-
-            if (!formatterCache.has(cacheKey)) {
-                const options = Object.assign({calendar: calendar}, extraOptions);
-
-                switch (formatChar) {
-                    // Year formatters
-                    case 'Y':
-                        options.year = 'numeric';
-                        break;
-                    case 'y':
-                        options.year = '2-digit';
-                        break;
-
-                    // Month formatters
-                    case 'F':
-                        options.month = 'long';
-                        break;
-                    case 'M':
-                        options.month = 'short';
-                        break;
-                    case 'm':
-                        options.month = '2-digit';
-                        break;
-                    case 'n':
-                        options.month = 'numeric';
-                        break;
-
-                    // Day formatters
-                    case 'd':
-                        options.day = '2-digit';
-                        break;
-                    case 'j':
-                        options.day = 'numeric';
-                        break;
-                    case 'D':
-                        options.weekday = 'short';
-                        break;
-                    case 'l':
-                        options.weekday = 'long';
-                        break;
-
-                    // Time formatters
-                    case 'a':
-                    case 'A':
-                        options.hour = 'numeric';
-                        options.hour12 = true;
-                        break;
-                    case 'g':
-                        options.hour = 'numeric';
-                        options.hour12 = true;
-                        break;
-                    case 'h':
-                        options.hour = '2-digit';
-                        options.hour12 = true;
-                        break;
-                    case 'G':
-                        options.hour = 'numeric';
-                        options.hour12 = false;
-                        break;
-                    case 'H':
-                        options.hour = '2-digit';
-                        options.hour12 = false;
-                        break;
-                    case 'i':
-                        options.minute = '2-digit';
-                        break;
-                    case 's':
-                        options.second = '2-digit';
-                        break;
-                }
-
-                formatterCache.set(cacheKey, new Intl.DateTimeFormat(locale, options));
-            }
-
-            return formatterCache.get(cacheKey);
-        };
-
-        // Handle day of week numerical value separately - can't use Intl API for this
-        const dayOfWeekMap = {
-            'w': date.getDay(), // 0-6 (Sunday is 0)
-            'N': date.getDay() === 0 ? 7 : date.getDay() // 1-7 (Monday is 1, Sunday is 7)
-        };
-
-        // Special case for Buddhist years when using Thai locale
-        const isThai = locale && locale.indexOf('th') === 0;
-        const isBuddhist = calendar === 'buddhist';
-
-        // Process each character in the format string
-        let result = '';
-        let i = 0;
-        while (i < format.length) {
-            let char = format.charAt(i);
-
-            // Handle special cases for Thai Buddhist calendar
-            if (isThai && isBuddhist && (char === 'B' || char === 'b')) {
-                if (char === 'B') {
-                    result += String(date.getFullYear() + 543);
-                } else {
-                    result += String(date.getFullYear() + 543).slice(-2); // 2 digits
-                }
-                i++;
-                continue;
-            }
-
-            // Handle numeric day of week (w, N) that can't use Intl API
-            if (dayOfWeekMap[char] !== undefined) {
-                result += dayOfWeekMap[char];
-                i++;
-                continue;
-            }
-
-            // Handle escaped characters
-            if (char === '\\' && i + 1 < format.length) {
-                result += format.charAt(++i);
-                i++;
-                continue;
-            }
-
-            // Try to use Intl formatter for this character
-            if (/[YyFMmndjDlaAgGhHis]/.test(char)) {
-                try {
-                    const formatter = getFormatterFor(char);
-
-                    // Special handling for AM/PM indicators
-                    if (char === 'a' || char === 'A') {
-                        const timeParts = formatter.formatToParts(date);
-                        const ampmPart = timeParts.find(function (part) {
-                            return part.type === 'dayPeriod';
-                        });
-                        if (ampmPart) {
-                            result += char === 'a' ? ampmPart.value.toLowerCase() : ampmPart.value.toUpperCase();
-                        } else {
-                            // Fallback if no dayPeriod part found
-                            result += char === 'a' ? (date.getHours() < 12 ? 'am' : 'pm') : (date.getHours() < 12 ? 'AM' : 'PM');
-                        }
-                    }
-                    // Special handling for 12-hour format numeric hours
-                    else if (char === 'g') {
-                        const hourParts = formatter.formatToParts(date);
-                        const hourPart = hourParts.find(function (part) {
-                            return part.type === 'hour';
-                        });
-                        if (hourPart) {
-                            result += hourPart.value;
-                        } else {
-                            // Fallback
-                            result += date.getHours() % 12 || 12;
-                        }
-                    }
-                    // For all other formatters, use the formatted value directly
-                    else {
-                        result += formatter.format(date);
-                    }
-                } catch (e) {
-                    result += fallbackFormat(date, char);
-                }
-            }
-            // Add any other characters as-is (e.g., separators, text)
-            else {
-                result += char;
-            }
-
-            i++;
-        }
-
-        return result;
-    }
-
-    /**
-     * Get WordPress site locale (never use browser locale)
-     * @returns {string} WordPress site locale
-     */
-    function getWPLocale() {
-        return (window.intlDateTimeCalendarSettings && window.intlDateTimeCalendarSettings.locale) || 'en';
-    }
-
-    /**
-     * Format date using fallback (custom format or WordPress default)
-     * @param {Date} date - Date object
-     * @param {Object} elementSettings - Element settings including customFormat and type
-     * @returns {string} Formatted date string
-     */
-    function formatWithFallback(date, elementSettings) {
-        const wpSettings = getSettings();
-        let format;
-
-        // Use custom format if available, otherwise use WordPress default
-        if (elementSettings.customFormat) {
-            format = elementSettings.customFormat;
-        } else {
-            const type = elementSettings.type || 'date';
-            if (type === 'date') {
-                format = wpSettings.wp_date_format;
-            } else if (type === 'time') {
-                format = wpSettings.wp_time_format;
-            } else {
-                format = wpSettings.wp_date_format + ' ' + wpSettings.wp_time_format;
-            }
-        }
-
-        // Use fallback formatter with the format string
-        let result = '';
-        for (let i = 0; i < format.length; i++) {
-            const char = format.charAt(i);
-            if (char === '\\' && i + 1 < format.length) {
-                result += format.charAt(++i);
-            } else {
-                result += fallbackFormat(date, char);
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Format a date using Intl.DateTimeFormat with WordPress or custom settings
-     *
-     * @param {Number} timestamp - The timestamp in milliseconds
-     * @param {Object} settings - Formatting settings
-     * @returns {String} Formatted date string
-     */
-    function formatDateTime(timestamp, settings) {
-        if (!timestamp) {
-            return '';
-        }
-
-        try {
-            const date = new Date(parseInt(timestamp, 10));
-            if (isNaN(date.getTime())) {
-                return '';
-            }
-
-            const locale = getWPLocale();
-            const calendar = settings.calendar || (window.intlDateTimeCalendarSettings && window.intlDateTimeCalendarSettings.calendar_type) || 'gregory';
-
-            // Check if a custom format specified by the block
-            if ((settings.dateFormat === 'custom' || settings.timeFormat === 'custom') && settings.customFormat) {
-                // Use our improved custom format function
-                return formatDateWithCustomFormat(date, settings.customFormat, locale, calendar);
-            }
-
-            // Determine if formatting date, time, or both
-            const formatType = settings.type || 'date';
-
-            // Get appropriate WordPress format with fallbacks
-            let wpFormat;
-            if (formatType === 'date') {
-                wpFormat = (window.intlDateTimeCalendarSettings && window.intlDateTimeCalendarSettings.wp_date_format) || 'F j, Y';
-            } else if (formatType === 'time') {
-                wpFormat = (window.intlDateTimeCalendarSettings && window.intlDateTimeCalendarSettings.wp_time_format) || 'g:i a';
-            } else {
-                const dateFormat = (window.intlDateTimeCalendarSettings && window.intlDateTimeCalendarSettings.wp_date_format) || 'F j, Y';
-                const timeFormat = (window.intlDateTimeCalendarSettings && window.intlDateTimeCalendarSettings.wp_time_format) || 'g:i a';
-                wpFormat = dateFormat + ' ' + timeFormat;
-            }
-
-            // Convert WordPress format to Intl options
-            const formatOptions = phpFormatToIntlOptions(wpFormat, formatType);
-            formatOptions.calendar = calendar;
-
-            const formatter = getFormatter(locale, formatOptions);
-            return formatter.format(date);
-        } catch (e) {
-            console.error('[Intl DateTime Calendar] Error formatting date:', e, settings);
-            try {
-                // Fallback: Use custom format if available, otherwise WordPress default
-                const fallbackDate = new Date(parseInt(timestamp, 10));
-                return formatWithFallback(fallbackDate, settings);
-            } catch (fallbackError) {
-                console.error('[Intl DateTime Calendar] Error fallback formatting date:', fallbackError);
-                return '';
-            }
-        }
-    }
-
-    /**
-     * Fallback formatter for when Intl API fails
-     * @param {Date} date - Date to format
-     * @param {string} char - Format character
-     * @returns {string} Formatted output
-     */
-    function fallbackFormat(date, char) {
-        const formatChars = {
-            // Day
-            'd': padZero(date.getDate()),                         // 01-31
-            'j': date.getDate(),                                  // 1-31
-            'D': ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()], // Short day name
-            'l': ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][date.getDay()], // Full day name
-            'w': date.getDay(),                                   // 0-6
-            'N': date.getDay() === 0 ? 7 : date.getDay(),         // 1-7 (Monday is 1, Sunday is 7)
-
-            // Month
-            'm': padZero(date.getMonth() + 1),               // 01-12
-            'n': date.getMonth() + 1,                             // 1-12
-            'F': ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][date.getMonth()], // Full month name
-            'M': ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getMonth()], // Short month name
-
-            // Year
-            'Y': date.getFullYear(),                              // 2023
-            'y': String(date.getFullYear()).slice(-2),            // 23
-
-            // Time
-            'a': date.getHours() < 12 ? 'am' : 'pm',              // am/pm
-            'A': date.getHours() < 12 ? 'AM' : 'PM',              // AM/PM
-            'g': date.getHours() % 12 || 12,                      // 1-12
-            'h': padZero(date.getHours() % 12 || 12),        // 01-12
-            'G': date.getHours(),                                 // 0-23
-            'H': padZero(date.getHours()),                        // 00-23
-            'i': padZero(date.getMinutes()),                      // 00-59
-            's': padZero(date.getSeconds()),                      // 00-59
-        };
-
-        return formatChars[char] !== undefined ? formatChars[char] : char;
-    }
-
-    /**
-     * Helper function to pad numbers with leading zeros
-     * @param {number} num - Number to pad
-     * @returns {string|number} Padded number
-     */
-    function padZero(num) {
-        return num < 10 ? '0' + num : num;
-    }
-
-    /**
-     * Safely extract settings from global object
-     * @returns {Object} Settings object with defaults
-     */
-    function getSettings() {
-        const settings = window.intlDateTimeCalendarSettings || {};
-        return {
-            locale: settings.locale || 'en',
-            calendar_type: settings.calendar_type || 'gregory',
-            wp_date_format: settings.wp_date_format || 'F j, Y',
-            wp_time_format: settings.wp_time_format || 'g:i a'
-        };
-    }
-
-    /**
-     * Process and format all datetime elements on the page
-     */
-    function processDateTimeElements() {
-        const settings = getSettings();
-        const elements = document.querySelectorAll('.intl-datetime-element:not([data-intl-processed])');
-
-        elements.forEach(function (el) {
-            const timestamp = el.dataset.intlDatetime;
-
-            if (!timestamp) {
-                return;
-            }
-
-            if (el.dataset.customFormat === 'human-diff') {
-                el.setAttribute('data-intl-processed', 'true');
-                return;
-            }
-
-            // Mark as processed to prevent re-processing
-            el.setAttribute('data-intl-processed', 'true');
-
-            const elementSettings = {
-                calendar: el.dataset.calendar || settings.calendar_type,
-                locale: settings.locale, // Always use WordPress site locale (not browser)
-                type: 'datetime', // Default to full datetime
-                dateFormat: el.dataset.dateFormat || 'wp',
-                timeFormat: el.dataset.timeFormat || 'wp',
-                customFormat: el.dataset.customFormat || null
-            };
-
-            const hasDate = elementSettings.dateFormat !== 'none';
-            const hasTime = elementSettings.timeFormat !== 'none';
-
-            if (hasDate && !hasTime) {
-                elementSettings.type = 'date';
-            } else if (!hasDate && hasTime) {
-                elementSettings.type = 'time';
-            }
-
-            const formattedDate = formatDateTime(timestamp, elementSettings);
-            if (formattedDate) {
-                const link = el.querySelector('a');
-                if (link) {
-                    link.textContent = formattedDate;
-                } else {
-                    el.textContent = formattedDate;
-                }
-
-                try {
-                    const originalDate = new Date(parseInt(timestamp, 10));
-                    if (!isNaN(originalDate.getTime())) {
-                        // Use element's format for title attribute
-                        el.setAttribute('title', formatWithFallback(originalDate, elementSettings));
-                    }
-                } catch {
-                }
-            }
+    const key = locale + "|" + calendar;
+    if (!capabilityCache.has(key)) {
+      let usable = false;
+      try {
+        const formatter = new Intl.DateTimeFormat(locale, {
+          calendar,
+          year: "numeric",
+          month: "numeric",
+          day: "numeric"
         });
+        const hasYear = formatter.formatToParts(/* @__PURE__ */ new Date()).some((part) => part.type === "year");
+        usable = formatter.resolvedOptions().calendar === calendar && hasYear;
+      } catch (e) {
+        usable = false;
+      }
+      capabilityCache.set(key, usable);
     }
-
-    /**
-     * Fix date elements in WordPress block editor
-     */
-    function fixDateTimeInBlocks() {
-        const settings = getSettings();
-        const elements = document.querySelectorAll('time.intl-datetime-element:not([data-intl-processed])');
-
-        elements.forEach(function (el) {
-            const timestamp = el.dataset.intlDatetime;
-
-            if (!timestamp) {
-                return;
-            }
-
-            // Skip elements with human-diff format
-            if (el.dataset.customFormat === 'human-diff') {
-                el.setAttribute('data-intl-processed', 'true');
-                return;
-            }
-
-            // Mark as processed to prevent re-processing
-            el.setAttribute('data-intl-processed', 'true');
-
-            const dateFormat = el.dataset.dateFormat;
-            const timeFormat = el.dataset.timeFormat;
-            const customFormat = el.dataset.customFormat;
-
-            const elementSettings = {
-                calendar: el.dataset.calendar || settings.calendar_type, locale: settings.locale
-            };
-
-            // Determine if this is a date, time, or datetime display
-            if (dateFormat === 'custom' || timeFormat === 'custom') {
-                // Use custom format if specified
-                elementSettings.dateFormat = dateFormat;
-                elementSettings.timeFormat = timeFormat;
-                elementSettings.customFormat = customFormat;
-                elementSettings.type = 'custom';
-            } else {
-                // Otherwise determine type based on context or data attributes
-                let formatType = 'datetime';
-
-                // Check data attributes first
-                if (dateFormat === 'wp' && timeFormat === 'none') {
-                    formatType = 'date';
-                } else if (dateFormat === 'none' && timeFormat === 'wp') {
-                    formatType = 'time';
-                } else {
-                    // Fall back to checking container classes
-                    const container = el.closest('.wp-block-post-date, .wp-block-post-time');
-                    if (container) {
-                        formatType = container.classList.contains('wp-block-post-date') ? 'date' : 'time';
-                    }
-                }
-
-                elementSettings.type = formatType;
-            }
-
-            const formattedDate = formatDateTime(timestamp, elementSettings);
-            if (!formattedDate) {
-                return;
-            }
-
-            const link = el.querySelector('a');
-            if (link) {
-                link.textContent = formattedDate;
-            } else {
-                el.textContent = formattedDate;
-            }
-        });
+    return capabilityCache.get(key);
+  }
+  function render(date, format, settings) {
+    const locale = settings.locale || "en";
+    const timeZone = settings.timeZone || void 0;
+    const numberingSystem = settings.numberingSystem || "";
+    const tokens = tokenize(format);
+    const base = { timeZone };
+    if (settings.calendar) {
+      base.calendar = settings.calendar;
     }
-
-    /**
-     * Debounce function to limit how often a function can be called
-     * @param {Function} func - Function to debounce
-     * @param {number} wait - Milliseconds to wait
-     * @returns {Function} Debounced function
-     */
-    function debounce(func, wait) {
-        let timeout;
-        return function () {
-            const context = this;
-            const args = arguments;
-            clearTimeout(timeout);
-            timeout = setTimeout(function () {
-                func.apply(context, args);
-            }, wait);
-        };
+    if (numberingSystem) {
+      base.numberingSystem = numberingSystem;
     }
-
-    /**
-     * Called when DOM is ready
-     */
-    function onReady() {
-        processDateTimeElements();
-        fixDateTimeInBlocks();
-
-        const processDebounced = debounce(function () {
-            processDateTimeElements();
-            fixDateTimeInBlocks();
-        }, 250);
-
-        if (typeof MutationObserver === 'function') {
-            const observer = new MutationObserver(processDebounced);
-            observer.observe(document.body, {
-                childList: true, subtree: true
-            });
+    const context = Object.assign({}, base);
+    for (const token of tokens) {
+      const field = token.type === FIELD ? INTL_FIELDS[token.value] : null;
+      if (field) {
+        for (const key of Object.keys(field.options)) {
+          if (context[key] === void 0) {
+            context[key] = field.options[key];
+          }
         }
+      }
     }
-
-    /**
-     * Initialize the plugin's JavaScript functionality
-     */
-    function init() {
-        if (!window.intlDateTimeCalendarSettings) {
-            console.error('[Intl DateTime Calendar] Settings not loaded properly');
+    const hasIntlField = Object.keys(context).length > Object.keys(base).length;
+    const gregorian = gregorianParts(date, locale, timeZone);
+    let output = "";
+    for (const token of tokens) {
+      if (token.type === LITERAL) {
+        output += token.value;
+        continue;
+      }
+      const field = INTL_FIELDS[token.value];
+      if (!field) {
+        output += computed(token.value, date, gregorian, locale, numberingSystem, base);
+        continue;
+      }
+      const options = field.unitMarker ? Object.assign({ day: "numeric", year: "numeric" }, context, field.options) : Object.assign({}, context, field.options);
+      const standalone = field.unitMarker ? getFormatter(locale, Object.assign({}, base, { numberingSystem: "latn" }, field.options)) : null;
+      let value = fieldValue(getFormatter(locale, options), date, field, standalone, numberingSystem);
+      if (field.width && !isDigits(value)) {
+        const neutral = partValue(
+          getFormatter("en-US", Object.assign({}, base, { numberingSystem: "latn" }, field.options)),
+          date,
+          field.part
+        );
+        if (isDigits(neutral)) {
+          const sized = field.width === 2 ? pad(neutral, 2, "0") : String(Number(neutral));
+          value = localizeDigits(sized, locale, numberingSystem);
         }
-
-        if (!isIntlSupported()) {
-            console.warn('Intl API is not fully supported in this browser. Date formatting will use browser defaults.');
-            return;
+      } else if (field.width) {
+        value = applyWidth(value, field.width, locale, numberingSystem);
+      }
+      if (field.lower) {
+        value = value.toLocaleLowerCase(locale);
+      }
+      output += value;
+    }
+    return hasIntlField || output ? output : "";
+  }
+  function partValue(formatter, date, type) {
+    const parts = formatter.formatToParts(date);
+    for (const part of parts) {
+      if (part.type === type) {
+        return part.value;
+      }
+    }
+    return "";
+  }
+  function fieldValue(formatter, date, field, standalone, numberingSystem) {
+    const value = partValue(formatter, date, field.part);
+    if (!field.unitMarker || !looksNumeric(value, numberingSystem)) {
+      return value;
+    }
+    if (standalone) {
+      const parts = standalone.formatToParts(date);
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i].type !== field.part) {
+          continue;
         }
-
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', onReady);
+        const next = parts[i + 1];
+        if (next && next.type === "literal" && isUnitMarker(next.value)) {
+          return parts[i].value + next.value;
+        }
+        return parts[i].value;
+      }
+    }
+    return value;
+  }
+  function looksNumeric(value, numberingSystem) {
+    if (isDigits(value)) {
+      return true;
+    }
+    const table = digitTable(numberingSystem);
+    return Boolean(table) && value.length > 0 && [...value].every((char) => table.includes(char));
+  }
+  function isDigits(value) {
+    return value.length > 0 && /^\p{Nd}+$/u.test(value);
+  }
+  function isUnitMarker(value) {
+    return /^\p{L}+$/u.test(value);
+  }
+  function applyWidth(value, width, locale, numberingSystem) {
+    if (!isDigits(value)) {
+      return value;
+    }
+    const table = digitTable(numberingSystem);
+    const ascii = table ? String(Number(value.replace(/./gu, (digit) => {
+      const index = table.indexOf(digit);
+      return index === -1 ? digit : String(index);
+    }))) : String(Number(value));
+    const sized = width === 2 ? pad(ascii, 2, "0") : ascii;
+    return localizeDigits(sized, locale, numberingSystem);
+  }
+  function gregorianParts(date, locale, timeZone) {
+    const formatter = getFormatter("en-US-u-ca-gregory-nu-latn", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+      era: "short"
+    });
+    const parts = {};
+    for (const part of formatter.formatToParts(date)) {
+      parts[part.type] = part.value;
+    }
+    const weekdays = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const year = parseInt(parts.year, 10);
+    const month = parseInt(parts.month, 10);
+    const day = parseInt(parts.day, 10);
+    const wallClock = Date.UTC(
+      year,
+      month - 1,
+      day,
+      parseInt(parts.hour, 10) % 24,
+      parseInt(parts.minute, 10),
+      parseInt(parts.second, 10)
+    );
+    return {
+      year,
+      month,
+      day,
+      weekday: weekdays[parts.weekday] !== void 0 ? weekdays[parts.weekday] : date.getUTCDay(),
+      offset: wallClock - Math.floor(date.getTime() / 1e3) * 1e3
+    };
+  }
+  function computed(char, date, gregorian, locale, numberingSystem, base) {
+    const { year, month, day, weekday } = gregorian;
+    const leap = year % 4 === 0 && year % 100 !== 0 || year % 400 === 0;
+    const monthLengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let value;
+    switch (char) {
+      case "N":
+        value = String(weekday === 0 ? 7 : weekday);
+        break;
+      case "w":
+        value = String(weekday);
+        break;
+      case "S":
+        value = ordinalSuffix(day);
+        break;
+      case "L":
+        return leap ? "1" : "0";
+      case "t":
+        value = String(calendarMonthLength(date, locale, base, monthLengths[month - 1], gregorian.offset));
+        break;
+      case "z":
+        value = String(calendarDayOfYear(date, locale, base, dayOfYear(year, month, day, monthLengths) - 1, gregorian.offset));
+        break;
+      case "W":
+        value = pad(String(isoWeek(year, month, day)), 2, "0");
+        break;
+      case "o":
+        value = String(isoWeekYear(year, month, day));
+        break;
+      case "U":
+        return String(Math.floor(date.getTime() / 1e3));
+      case "u":
+        return "000000";
+      case "v":
+        return pad(String(date.getUTCMilliseconds()), 3, "0");
+      default:
+        return "";
+    }
+    if (LOCALIZED_COMPUTED.indexOf(char) !== -1) {
+      value = localizeDigits(value, locale, numberingSystem);
+    }
+    return value;
+  }
+  var DAY_MS = 864e5;
+  var calendarCache = /* @__PURE__ */ new Map();
+  function calendarLabels(date, locale, base) {
+    const formatter = getFormatter(locale, Object.assign({}, base, {
+      year: "numeric",
+      month: "short"
+    }));
+    const parts = {};
+    for (const part of formatter.formatToParts(date)) {
+      parts[part.type] = part.value;
+    }
+    return { month: parts.month || "", year: parts.year || "" };
+  }
+  function calendarMonthLength(date, locale, base, fallback, offset) {
+    const here = calendarLabels(date, locale, base);
+    const key = "len|" + locale + "|" + JSON.stringify(base) + "|" + here.year + "|" + here.month;
+    if (calendarCache.has(key)) {
+      return calendarCache.get(key);
+    }
+    let cursor = noon(date, offset);
+    while (calendarLabels(new Date(cursor - DAY_MS), locale, base).month === here.month) {
+      cursor -= DAY_MS;
+    }
+    let length = 0;
+    while (calendarLabels(new Date(cursor), locale, base).month === here.month && length < 40) {
+      cursor += DAY_MS;
+      length++;
+    }
+    const result = length > 0 ? length : fallback;
+    calendarCache.set(key, result);
+    return result;
+  }
+  function calendarDayOfYear(date, locale, base, fallback, offset) {
+    const year = calendarLabels(date, locale, base).year;
+    const target = noon(date, offset);
+    const key = "start|" + locale + "|" + JSON.stringify(base) + "|" + year;
+    let start2 = calendarCache.get(key);
+    if (start2 === void 0) {
+      let before = target - 400 * DAY_MS;
+      let inYear = target;
+      if (calendarLabels(new Date(before), locale, base).year === year) {
+        return fallback;
+      }
+      while (inYear - before > DAY_MS) {
+        const middle = before + Math.floor((inYear - before) / 2 / DAY_MS) * DAY_MS;
+        if (middle === before) {
+          break;
+        }
+        if (calendarLabels(new Date(middle), locale, base).year === year) {
+          inYear = middle;
         } else {
-            onReady();
+          before = middle;
         }
+      }
+      start2 = inYear;
+      calendarCache.set(key, start2);
     }
+    return Math.round((target - start2) / DAY_MS);
+  }
+  function noon(date, offset) {
+    const local = date.getTime() + offset;
+    return Math.floor(local / DAY_MS) * DAY_MS + DAY_MS / 2 - offset;
+  }
+  function localizeDigits(value, locale, numberingSystem) {
+    if (!numberingSystem || numberingSystem === "latn") {
+      return value;
+    }
+    const table = digitTable(numberingSystem);
+    return table ? value.replace(/[0-9]/g, (digit) => table[Number(digit)]) : value;
+  }
+  function digitTable(numberingSystem) {
+    if (digitCache.has(numberingSystem)) {
+      return digitCache.get(numberingSystem);
+    }
+    let table = null;
+    try {
+      const formatter = new Intl.NumberFormat("en", {
+        numberingSystem,
+        useGrouping: false
+      });
+      const digits = [];
+      for (let digit = 0; digit <= 9; digit++) {
+        digits.push(formatter.format(digit));
+      }
+      if (new Set(digits).size === 10) {
+        table = digits;
+      }
+    } catch (e) {
+      table = null;
+    }
+    digitCache.set(numberingSystem, table);
+    return table;
+  }
+  function pad(value, width, char) {
+    while (value.length < width) {
+      value = char + value;
+    }
+    return value;
+  }
+  function ordinalSuffix(day) {
+    if (day % 100 >= 11 && day % 100 <= 13) {
+      return "th";
+    }
+    return { 1: "st", 2: "nd", 3: "rd" }[day % 10] || "th";
+  }
+  function dayOfYear(year, month, day, monthLengths) {
+    let total = day;
+    for (let i = 0; i < month - 1; i++) {
+      total += monthLengths[i];
+    }
+    return total;
+  }
+  function isoWeek(year, month, day) {
+    const target = Date.UTC(year, month - 1, day);
+    const dayNumber = (new Date(target).getUTCDay() + 6) % 7;
+    const thursday = target + (3 - dayNumber) * 864e5;
+    const firstThursday = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 4);
+    const firstDayNumber = (new Date(firstThursday).getUTCDay() + 6) % 7;
+    const firstWeekMonday = firstThursday - firstDayNumber * 864e5;
+    return Math.round((thursday - firstWeekMonday) / (7 * 864e5)) + 1;
+  }
+  function isoWeekYear(year, month, day) {
+    const target = Date.UTC(year, month - 1, day);
+    const dayNumber = (new Date(target).getUTCDay() + 6) % 7;
+    const thursday = target + (3 - dayNumber) * 864e5;
+    return new Date(thursday).getUTCFullYear();
+  }
 
-    init();
-
+  // js/src/index.js
+  var PROCESSED = "data-intl-done";
+  var RELATIVE = "human-diff";
+  function siteSettings() {
+    const settings = window.intlDateTimeCalendar || {};
+    return {
+      locale: settings.locale || "en",
+      calendar: settings.calendar || "gregory",
+      numberingSystem: settings.numberingSystem || "",
+      timeZone: settings.timeZone || void 0,
+      dateFormat: settings.dateFormat || "F j, Y",
+      timeFormat: settings.timeFormat || "g:i a"
+    };
+  }
+  function elementSettings(element, site) {
+    return {
+      locale: element.getAttribute("data-intl-locale") || site.locale,
+      calendar: element.getAttribute("data-intl-calendar") || site.calendar,
+      numberingSystem: element.getAttribute("data-intl-numbering") || site.numberingSystem,
+      timeZone: element.getAttribute("data-intl-timezone") || site.timeZone
+    };
+  }
+  function relativeTime(date, locale) {
+    if (typeof Intl === "undefined" || typeof Intl.RelativeTimeFormat !== "function") {
+      return "";
+    }
+    const units = [
+      ["year", 31536e3],
+      ["month", 2592e3],
+      ["week", 604800],
+      ["day", 86400],
+      ["hour", 3600],
+      ["minute", 60],
+      ["second", 1]
+    ];
+    const elapsed = (date.getTime() - Date.now()) / 1e3;
+    const magnitude = Math.abs(elapsed);
+    for (const [unit, seconds] of units) {
+      if (magnitude >= seconds || unit === "second") {
+        const value = Math.round(elapsed / seconds);
+        try {
+          return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(value, unit);
+        } catch (e) {
+          return "";
+        }
+      }
+    }
+    return "";
+  }
+  function convert(element, site) {
+    if (element.getAttribute("data-intl-rendered") === "server") {
+      element.setAttribute(PROCESSED, "");
+      return;
+    }
+    const timestamp = parseInt(element.getAttribute("data-intl-timestamp"), 10);
+    const format = element.getAttribute("data-intl-format");
+    if (!format || Number.isNaN(timestamp)) {
+      return;
+    }
+    element.setAttribute(PROCESSED, "");
+    const date = new Date(timestamp * 1e3);
+    if (Number.isNaN(date.getTime())) {
+      return;
+    }
+    const settings = elementSettings(element, site);
+    if (format !== RELATIVE && !canRender(settings)) {
+      return;
+    }
+    let text;
+    try {
+      text = format === RELATIVE ? relativeTime(date, settings.locale) : render(date, format, settings);
+    } catch (e) {
+      return;
+    }
+    if (!text) {
+      return;
+    }
+    const link = element.querySelector("a");
+    (link || element).textContent = text;
+  }
+  function convertWithin(root, site) {
+    if (root instanceof Element && root.matches(".intl-datetime-element")) {
+      convert(root, site);
+    }
+    const selector = ".intl-datetime-element:not([" + PROCESSED + "])";
+    root.querySelectorAll(selector).forEach((element) => convert(element, site));
+  }
+  function start() {
+    const site = siteSettings();
+    convertWithin(document, site);
+    if (typeof MutationObserver !== "function") {
+      return;
+    }
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            convertWithin(node, site);
+          }
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+  if (typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", start);
+    } else {
+      start();
+    }
+  }
 })();
